@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>Склад PRO - Версия 2.0</title>
-    <!-- Firebase SDK -->
+    <title>Склад PRO - Статистика</title>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -18,12 +18,64 @@
         }
         .header { margin-bottom: 20px; text-align: center; }
         h1 { font-size: 24px; font-weight: 600; margin-bottom: 8px; }
-        .add-form, .search-section, .category-filter {
+        .tabs {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            padding: 8px;
+            border-radius: 16px;
+        }
+        .tab-btn {
+            flex: 1;
+            padding: 10px;
+            border: none;
+            border-radius: 12px;
+            background: transparent;
+            color: var(--tg-theme-text-color, #000);
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+        }
+        .tab-btn.active {
+            background: var(--tg-theme-button-color, #2481cc);
+            color: white;
+        }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .add-form, .search-section, .category-filter, .stats-card {
             background: var(--tg-theme-secondary-bg-color, #f0f0f0);
             padding: 16px;
             border-radius: 16px;
             margin-bottom: 16px;
         }
+        .stats-card { text-align: center; }
+        .stats-number {
+            font-size: 36px;
+            font-weight: bold;
+            color: var(--tg-theme-button-color, #2481cc);
+        }
+        .stats-label {
+            font-size: 14px;
+            color: var(--tg-theme-hint-color, #666);
+            margin-top: 5px;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .low-stock-list { max-height: 300px; overflow-y: auto; }
+        .low-stock-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px;
+            border-bottom: 1px solid var(--tg-theme-hint-color, #ddd);
+        }
+        .low-stock-name { font-weight: 500; }
+        .low-stock-quantity { color: #ff5c5c; font-weight: bold; }
         .input-group { margin-bottom: 12px; }
         label { display: block; font-size: 14px; margin-bottom: 6px; color: var(--tg-theme-hint-color, #666); }
         input, select {
@@ -37,7 +89,7 @@
         }
         button {
             background: var(--tg-theme-button-color, #2481cc);
-            color: var(--tg-theme-button-text-color, white);
+            color: white;
             border: none;
             padding: 12px 20px;
             border-radius: 12px;
@@ -98,6 +150,7 @@
         .sort-btn { background: var(--tg-theme-hint-color, #999); font-size: 12px; padding: 6px 10px; width: auto; }
         .sort-btn.active { background: var(--tg-theme-button-color, #2481cc); }
         .total-price { margin-top: 5px; font-size: 12px; color: var(--tg-theme-hint-color, #666); }
+        canvas { max-height: 250px; margin-top: 16px; }
     </style>
 </head>
 <body>
@@ -106,83 +159,129 @@
         <div class="sync-status sync-online" id="syncStatus">
             🔄 Загрузка...
         </div>
+    </div>
+
+    <div class="tabs">
+        <button class="tab-btn active" data-tab="products">📦 Товары</button>
+        <button class="tab-btn" data-tab="stats">📊 Статистика</button>
+        <button class="tab-btn" data-tab="lowstock">⚠️ Заканчиваются</button>
+    </div>
+
+    <div id="tab-products" class="tab-content active">
         <div class="button-group">
-            <button class="refresh-btn" id="refreshBtn">🔄 Обновить</button>
             <button class="refresh-btn export-btn" id="exportBtn">📤 Экспорт</button>
             <button class="refresh-btn import-btn" id="importBtn">📥 Импорт</button>
+            <button class="refresh-btn" id="refreshBtn">🔄 Обновить</button>
+        </div>
+
+        <div class="add-form">
+            <div class="input-group">
+                <label>📷 Фото товара</label>
+                <input type="file" id="productPhoto" accept="image/*">
+                <div class="photo-preview" id="photoPreview"></div>
+            </div>
+            <div class="input-group">
+                <label>📝 Название товара</label>
+                <input type="text" id="productName" placeholder="Например: Джинсы slim">
+            </div>
+            <div class="input-group">
+                <label>📁 Категория</label>
+                <select id="productCategory">
+                    <option value="Джинсы">👖 Джинсы</option>
+                    <option value="Шорты">🩳 Шорты</option>
+                    <option value="Футболки">👕 Футболки</option>
+                    <option value="Куртки">🧥 Куртки</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>🔢 Количество</label>
+                <input type="number" id="productQuantity" value="1" min="0">
+            </div>
+            <div class="input-group">
+                <label>💰 Цена за шт. (₽)</label>
+                <input type="number" id="productPrice" value="0" min="0" step="100">
+            </div>
+            <div class="input-group">
+                <label>⚠️ Мин. остаток</label>
+                <input type="number" id="productMinStock" value="5" min="0">
+            </div>
+            <button id="addBtn">➕ Добавить товар</button>
+        </div>
+
+        <div class="category-filter">
+            <label>📊 Сортировка</label>
+            <div class="sort-buttons" id="sortButtons">
+                <button class="sort-btn" data-sort="date">📅 По дате</button>
+                <button class="sort-btn" data-sort="name">🔤 По имени</button>
+                <button class="sort-btn" data-sort="quantity">🔢 По количеству</button>
+                <button class="sort-btn" data-sort="price">💰 По цене</button>
+            </div>
+        </div>
+
+        <div class="search-section">
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="🔍 Поиск товаров...">
+            </div>
+        </div>
+
+        <div class="category-filter">
+            <label>📂 Фильтр по категории</label>
+            <div class="category-chips" id="categoryChips">
+                <span class="chip active" data-cat="all">📋 Все</span>
+                <span class="chip" data-cat="Джинсы">👖 Джинсы</span>
+                <span class="chip" data-cat="Шорты">🩳 Шорты</span>
+                <span class="chip" data-cat="Футболки">👕 Футболки</span>
+                <span class="chip" data-cat="Куртки">🧥 Куртки</span>
+            </div>
+        </div>
+
+        <div id="productsList"></div>
+    </div>
+
+    <div id="tab-stats" class="tab-content">
+        <div class="stats-grid">
+            <div class="stats-card">
+                <div class="stats-number" id="statTotalItems">0</div>
+                <div class="stats-label">Всего товаров</div>
+            </div>
+            <div class="stats-card">
+                <div class="stats-number" id="statTotalQuantity">0</div>
+                <div class="stats-label">Общее количество</div>
+            </div>
+            <div class="stats-card">
+                <div class="stats-number" id="statTotalValue">0 ₽</div>
+                <div class="stats-label">Общая стоимость</div>
+            </div>
+            <div class="stats-card">
+                <div class="stats-number" id="statLowStock">0</div>
+                <div class="stats-label">Товаров мало</div>
+            </div>
+        </div>
+        <div class="stats-card">
+            <label>📊 Распределение по категориям</label>
+            <canvas id="categoryChart"></canvas>
+        </div>
+        <div class="stats-card">
+            <label>💰 Топ-5 самых дорогих товаров</label>
+            <div id="topExpensive" style="margin-top: 12px;"></div>
+        </div>
+        <div class="stats-card">
+            <label>📦 Топ-5 по количеству</label>
+            <div id="topQuantity" style="margin-top: 12px;"></div>
         </div>
     </div>
 
-    <div class="add-form">
-        <div class="input-group">
-            <label>📷 Фото товара</label>
-            <input type="file" id="productPhoto" accept="image/*">
-            <div class="photo-preview" id="photoPreview"></div>
-        </div>
-        <div class="input-group">
-            <label>📝 Название товара</label>
-            <input type="text" id="productName" placeholder="Например: Джинсы slim">
-        </div>
-        <div class="input-group">
-            <label>📁 Категория</label>
-            <select id="productCategory">
-                <option value="Джинсы">👖 Джинсы</option>
-                <option value="Шорты">🩳 Шорты</option>
-                <option value="Футболки">👕 Футболки</option>
-                <option value="Куртки">🧥 Куртки</option>
-            </select>
-        </div>
-        <div class="input-group">
-            <label>🔢 Количество</label>
-            <input type="number" id="productQuantity" value="1" min="0">
-        </div>
-        <div class="input-group">
-            <label>💰 Цена за шт. (₽)</label>
-            <input type="number" id="productPrice" value="0" min="0" step="100">
-        </div>
-        <div class="input-group">
-            <label>⚠️ Мин. остаток</label>
-            <input type="number" id="productMinStock" value="5" min="0">
-        </div>
-        <button id="addBtn">➕ Добавить товар</button>
-    </div>
-
-    <!-- БЛОК СОРТИРОВКИ -->
-    <div class="category-filter">
-        <label>📊 Сортировка</label>
-        <div class="sort-buttons" id="sortButtons">
-            <button class="sort-btn" data-sort="date">📅 По дате</button>
-            <button class="sort-btn" data-sort="name">🔤 По имени</button>
-            <button class="sort-btn" data-sort="quantity">🔢 По количеству</button>
-            <button class="sort-btn" data-sort="price">💰 По цене</button>
+    <div id="tab-lowstock" class="tab-content">
+        <div class="stats-card">
+            <label>⚠️ Товары с низким остатком</label>
+            <div id="lowStockList" class="low-stock-list"></div>
         </div>
     </div>
 
-    <div class="search-section">
-        <div class="search-box">
-            <input type="text" id="searchInput" placeholder="🔍 Поиск товаров...">
-        </div>
-    </div>
-
-    <div class="category-filter">
-        <label>📂 Фильтр по категории</label>
-        <div class="category-chips" id="categoryChips">
-            <span class="chip active" data-cat="all">📋 Все</span>
-            <span class="chip" data-cat="Джинсы">👖 Джинсы</span>
-            <span class="chip" data-cat="Шорты">🩳 Шорты</span>
-            <span class="chip" data-cat="Футболки">👕 Футболки</span>
-            <span class="chip" data-cat="Куртки">🧥 Куртки</span>
-        </div>
-    </div>
-
-    <div id="productsList"></div>
     <div id="totalInfo" class="total-info"></div>
     <div id="notificationContainer"></div>
 
     <script>
-        // ==================================================
-        // ✅ ТВОЙ FIREBASE КОНФИГ (УЖЕ ВСТАВЛЕН) ✅
-        // ==================================================
         const firebaseConfig = {
             apiKey: "AIzaSyAWcucFMPPooiw_dyMeLkxvqQ84WHdv4xc",
             authDomain: "sklad-app-v2.firebaseapp.com",
@@ -192,7 +291,6 @@
             appId: "1:430021797987:web:e076632342ca0d37d17056"
         };
         
-        // Инициализация Firebase
         firebase.initializeApp(firebaseConfig);
         const db = firebase.firestore();
         
@@ -201,6 +299,7 @@
         let searchQuery = '';
         let currentSort = 'date';
         let unsubscribe = null;
+        let categoryChart = null;
 
         function updateSyncStatus(text, isOnline = true) {
             const el = document.getElementById('syncStatus');
@@ -221,35 +320,66 @@
             setTimeout(() => notif.remove(), 2000);
         }
 
-        // ============================================
-        // СОРТИРОВКА
-        // ============================================
+        function updateStatistics() {
+            const totalItems = products.length;
+            const totalQuantity = products.reduce((sum, p) => sum + p.quantity, 0);
+            const totalValue = products.reduce((sum, p) => sum + (p.price || 0) * p.quantity, 0);
+            const lowStockCount = products.filter(p => p.quantity <= p.minStock).length;
+            
+            document.getElementById('statTotalItems').textContent = totalItems;
+            document.getElementById('statTotalQuantity').textContent = totalQuantity;
+            document.getElementById('statTotalValue').textContent = totalValue.toLocaleString() + ' ₽';
+            document.getElementById('statLowStock').textContent = lowStockCount;
+            
+            const categories = {};
+            products.forEach(p => { categories[p.category] = (categories[p.category] || 0) + p.quantity; });
+            
+            const ctx = document.getElementById('categoryChart').getContext('2d');
+            if (categoryChart) categoryChart.destroy();
+            categoryChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: Object.keys(categories),
+                    datasets: [{ data: Object.values(categories), backgroundColor: ['#2481cc', '#00b894', '#f39c12', '#e74c3c'] }]
+                },
+                options: { responsive: true, maintainAspectRatio: true }
+            });
+            
+            const topExpensive = [...products].sort((a, b) => (b.price || 0) - (a.price || 0)).slice(0, 5);
+            document.getElementById('topExpensive').innerHTML = topExpensive.map(p => 
+                `<div style="display:flex; justify-content:space-between; padding:8px; border-bottom:1px solid #ddd;">
+                    <span>${escapeHtml(p.name)}</span>
+                    <span style="color:#00b894;">${(p.price || 0).toLocaleString()} ₽</span>
+                </div>`
+            ).join('');
+            
+            const topQuantity = [...products].sort((a, b) => b.quantity - a.quantity).slice(0, 5);
+            document.getElementById('topQuantity').innerHTML = topQuantity.map(p => 
+                `<div style="display:flex; justify-content:space-between; padding:8px; border-bottom:1px solid #ddd;">
+                    <span>${escapeHtml(p.name)}</span>
+                    <span style="color:#2481cc;">${p.quantity} шт.</span>
+                </div>`
+            ).join('');
+            
+            const lowStock = products.filter(p => p.quantity <= p.minStock);
+            document.getElementById('lowStockList').innerHTML = lowStock.length === 0 ? 
+                '<div class="empty-state">✅ Все товары в достатке!</div>' :
+                lowStock.map(p => `<div class="low-stock-item"><span class="low-stock-name">${escapeHtml(p.name)}</span><span class="low-stock-quantity">${p.quantity} / ${p.minStock} шт.</span></div>`).join('');
+        }
+
         function sortProducts() {
             const sorted = [...products];
             switch(currentSort) {
-                case 'name':
-                    sorted.sort((a, b) => a.name.localeCompare(b.name));
-                    break;
-                case 'quantity':
-                    sorted.sort((a, b) => b.quantity - a.quantity);
-                    break;
-                case 'price':
-                    sorted.sort((a, b) => (b.price || 0) - (a.price || 0));
-                    break;
-                case 'date':
-                default:
-                    sorted.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-                    break;
+                case 'name': sorted.sort((a, b) => a.name.localeCompare(b.name)); break;
+                case 'quantity': sorted.sort((a, b) => b.quantity - a.quantity); break;
+                case 'price': sorted.sort((a, b) => (b.price || 0) - (a.price || 0)); break;
+                default: sorted.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
             }
             return sorted;
         }
 
-        // ============================================
-        // FIREBASE ПОДКЛЮЧЕНИЕ (РЕАЛЬНОЕ ВРЕМЯ)
-        // ============================================
         function listenToFirebase() {
             updateSyncStatus('🔄 Синхронизация...', true);
-            
             if (unsubscribe) unsubscribe();
             
             unsubscribe = db.collection('products')
@@ -258,45 +388,38 @@
                     snapshot.forEach((doc) => {
                         const data = doc.data();
                         products.push({
-                            id: doc.id,
-                            name: data.name || '',
-                            quantity: data.quantity || 0,
-                            category: data.category || 'Джинсы',
-                            minStock: data.minStock || 5,
-                            price: data.price || 0,
-                            photo: data.photo || null,
+                            id: doc.id, name: data.name || '', quantity: data.quantity || 0,
+                            category: data.category || 'Джинсы', minStock: data.minStock || 5,
+                            price: data.price || 0, photo: data.photo || null,
                             createdAt: data.createdAt || new Date().toISOString()
                         });
                     });
                     renderProducts();
+                    updateStatistics();
                     updateSyncStatus(`✅ ${products.length} товаров`, true);
+                    
+                    const lowStock = products.filter(p => p.quantity <= p.minStock);
+                    if (lowStock.length > 0 && lowStock.length === 1) {
+                        showNotification(`⚠️ ${lowStock[0].name}: осталось ${lowStock[0].quantity} шт.`, true);
+                    } else if (lowStock.length > 1) {
+                        showNotification(`⚠️ Внимание! ${lowStock.length} товаров заканчиваются!`, true);
+                    }
                 }, (error) => {
                     console.error('Ошибка:', error);
                     updateSyncStatus('⚠️ Ошибка подключения', false);
                 });
         }
 
-        // ============================================
-        // ДОБАВЛЕНИЕ ТОВАРА
-        // ============================================
         async function addProductLogic(name, quantity, category, minStock, price, photoData) {
             showNotification(`📤 Сохранение "${name}"...`, false);
-            
             try {
                 await db.collection('products').add({
-                    name: name,
-                    quantity: quantity,
-                    category: category,
-                    minStock: minStock,
-                    price: price || 0,
-                    photo: photoData,
-                    createdAt: new Date().toISOString()
+                    name, quantity, category, minStock, price: price || 0,
+                    photo: photoData, createdAt: new Date().toISOString()
                 });
-                
                 showNotification(`✅ Добавлен: ${name}`, false);
                 clearForm();
             } catch (error) {
-                console.error('Ошибка:', error);
                 showNotification(`❌ Ошибка: "${name}" не сохранён`, true);
             }
         }
@@ -308,18 +431,13 @@
             const minStock = parseInt(document.getElementById('productMinStock').value, 10) || 5;
             const price = parseInt(document.getElementById('productPrice').value, 10) || 0;
             const photoInput = document.getElementById('productPhoto');
-            
             if (!name) { alert('Введите название'); return; }
-            
             const process = (photoData) => addProductLogic(name, quantity, category, minStock, price, photoData);
-            
             if (photoInput.files && photoInput.files[0]) {
                 const reader = new FileReader();
                 reader.onload = (e) => process(e.target.result);
                 reader.readAsDataURL(photoInput.files[0]);
-            } else {
-                process(null);
-            }
+            } else { process(null); }
         }
 
         function clearForm() {
@@ -331,25 +449,16 @@
             document.getElementById('photoPreview').innerHTML = '';
         }
 
-        // ============================================
-        // УДАЛЕНИЕ
-        // ============================================
         async function deleteProduct(id) {
             const product = products.find(p => p.id === id);
             if (product && confirm(`Удалить "${product.name}"?`)) {
-                showNotification(`📤 Удаление "${product.name}"...`, false);
                 try {
                     await db.collection('products').doc(id).delete();
                     showNotification(`✅ Удалён: ${product.name}`, false);
-                } catch (error) {
-                    showNotification(`❌ Ошибка удаления`, true);
-                }
+                } catch (error) { showNotification(`❌ Ошибка удаления`, true); }
             }
         }
 
-        // ============================================
-        // ИЗМЕНЕНИЕ КОЛИЧЕСТВА
-        // ============================================
         async function changeQuantity(id, delta) {
             const p = products.find(p => p.id === id);
             if (p) {
@@ -376,16 +485,12 @@
             }
         }
 
-        // ============================================
-        // ФИЛЬТРАЦИЯ И ОТРИСОВКА
-        // ============================================
         function getFiltered() {
-            let filtered = products.filter(p => {
+            return products.filter(p => {
                 if (currentFilter !== 'all' && p.category !== currentFilter) return false;
                 if (searchQuery && !p.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
                 return true;
             });
-            return filtered;
         }
 
         function renderProducts() {
@@ -393,26 +498,19 @@
             const totalSpan = document.getElementById('totalInfo');
             const filtered = getFiltered();
             const sorted = sortProducts(filtered);
-            
             if (!container) return;
-            
             if (sorted.length === 0) {
                 container.innerHTML = '<div class="empty-state">✨ Товары не найдены ✨</div>';
                 totalSpan.innerHTML = `📊 Всего товаров: ${products.length}`;
                 return;
             }
-            
-            let totalQty = 0;
-            let totalSum = 0;
-            let html = '';
-            
+            let totalQty = 0, totalSum = 0, html = '';
             for (let p of sorted) {
                 totalQty += p.quantity;
                 totalSum += (p.price || 0) * p.quantity;
                 const isLow = p.quantity <= p.minStock;
                 const catEmoji = { 'Джинсы': '👖', 'Шорты': '🩳', 'Футболки': '👕', 'Куртки': '🧥' }[p.category] || '📦';
                 const totalPrice = (p.price || 0) * p.quantity;
-                
                 html += `
                     <div class="product-card ${isLow ? 'low-stock' : ''}">
                         <div class="product-header">
@@ -431,13 +529,12 @@
                             <button class="action-btn plus" onclick="changeQuantity('${p.id}', 1)">+</button>
                             ${isLow ? '<span style="color:#ff5c5c;">⚠️ Мало!</span>' : ''}
                         </div>
-                        <div style="font-size:11px; color:var(--tg-theme-hint-color, #999);">Мин. остаток: ${p.minStock} шт.</div>
+                        <div style="font-size:11px;">Мин. остаток: ${p.minStock} шт.</div>
                     </div>
                 `;
             }
-            
             container.innerHTML = html;
-            totalSpan.innerHTML = `📊 Всего: ${products.length} | На складе: ${totalQty} шт. | 💰 Общая стоимость: ${totalSum.toLocaleString()} ₽ | Показано: ${sorted.length}`;
+            totalSpan.innerHTML = `📊 Всего: ${products.length} | На складе: ${totalQty} шт. | 💰 ${totalSum.toLocaleString()} ₽ | Показано: ${sorted.length}`;
         }
 
         function escapeHtml(str) { 
@@ -449,10 +546,7 @@
                 return m; 
             }); 
         }
-        
-        // ============================================
-        // ЭКСПОРТ/ИМПОРТ
-        // ============================================
+
         function exportToFile() {
             const dataStr = JSON.stringify(products, null, 2);
             const blob = new Blob([dataStr], {type: 'application/json'});
@@ -473,27 +567,19 @@
                     if (Array.isArray(imported)) {
                         for (const item of imported) {
                             await db.collection('products').add({
-                                name: item.name,
-                                quantity: item.quantity || 0,
-                                category: item.category || 'Джинсы',
-                                minStock: item.minStock || 5,
-                                price: item.price || 0,
-                                photo: item.photo || null,
+                                name: item.name, quantity: item.quantity || 0,
+                                category: item.category || 'Джинсы', minStock: item.minStock || 5,
+                                price: item.price || 0, photo: item.photo || null,
                                 createdAt: new Date().toISOString()
                             });
                         }
                         showNotification(`📥 Импортировано ${imported.length} товаров`, false);
                     } else throw new Error('Неверный формат');
-                } catch(err) {
-                    showNotification('❌ Ошибка импорта', true);
-                }
+                } catch(err) { showNotification('❌ Ошибка импорта', true); }
             };
             reader.readAsText(file);
         }
-        
-        // ============================================
-        // НАСТРОЙКИ UI
-        // ============================================
+
         function setupPhotoPreview() {
             const input = document.getElementById('productPhoto');
             const preview = document.getElementById('photoPreview');
@@ -505,7 +591,7 @@
                 } else preview.innerHTML = '';
             };
         }
-        
+
         function setupCategoryFilter() {
             const chips = document.querySelectorAll('.chip');
             chips.forEach(chip => {
@@ -517,7 +603,7 @@
                 });
             });
         }
-        
+
         function setupSortButtons() {
             const btns = document.querySelectorAll('.sort-btn');
             btns.forEach(btn => {
@@ -530,7 +616,22 @@
             });
             document.querySelector('.sort-btn[data-sort="date"]')?.classList.add('active');
         }
-        
+
+        function setupTabs() {
+            const tabs = document.querySelectorAll('.tab-btn');
+            tabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    tabs.forEach(t => t.classList.remove('active'));
+                    tab.classList.add('active');
+                    document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+                    document.getElementById(`tab-${tab.dataset.tab}`).classList.add('active');
+                    if (tab.dataset.tab === 'stats' || tab.dataset.tab === 'lowstock') {
+                        updateStatistics();
+                    }
+                });
+            });
+        }
+
         const importFileInput = document.createElement('input');
         importFileInput.type = 'file';
         importFileInput.accept = '.json';
@@ -540,7 +641,7 @@
             importFileInput.value = '';
         };
         document.body.appendChild(importFileInput);
-        
+
         function initTelegram() {
             if (window.Telegram && window.Telegram.WebApp) {
                 const tg = window.Telegram.WebApp;
@@ -549,17 +650,14 @@
                 document.body.style.backgroundColor = tg.themeParams.bg_color;
             }
         }
-        
-        // ============================================
-        // ЗАПУСК
-        // ============================================
+
         document.addEventListener('DOMContentLoaded', () => {
             initTelegram();
             setupPhotoPreview();
             setupCategoryFilter();
             setupSortButtons();
+            setupTabs();
             listenToFirebase();
-            
             document.getElementById('addBtn')?.addEventListener('click', addProduct);
             document.getElementById('refreshBtn')?.addEventListener('click', () => {
                 listenToFirebase();
